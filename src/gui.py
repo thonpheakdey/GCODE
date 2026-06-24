@@ -1,10 +1,10 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-from main import MachineConfig, convert_svg_to_gcode, svg_to_polylines, transform_polylines
+from main import MachineConfig, file_to_polylines, convert_file_to_gcode, svg_to_polylines, transform_polylines
 
 Point = tuple[float, float]
 Polyline = list[Point]
@@ -96,7 +96,7 @@ class SvgGcodeApp(tk.Tk):
         controls.columnconfigure(1, weight=1)
 
         row = 0
-        row = self._path_row(controls, row, "SVG", self.svg_path, self.browse_svg)
+        row = self._path_row(controls, row, "Vector File", self.svg_path, self.browse_svg)
         row = self._path_row(controls, row, "Output", self.output_path, self.browse_output)
 
         ttk.Separator(controls).grid(row=row, column=0, columnspan=3, sticky="ew", pady=14)
@@ -212,8 +212,8 @@ class SvgGcodeApp(tk.Tk):
 
     def browse_svg(self) -> None:
         filename = filedialog.askopenfilename(
-            title="Choose SVG",
-            filetypes=(("SVG files", "*.svg"), ("All files", "*.*")),
+            title="Choose SVG or DXF File",
+            filetypes=(("Vector files", "*.svg *.dxf"), ("SVG files", "*.svg"), ("DXF files", "*.dxf"), ("All files", "*.*")),
         )
         if filename:
             self.svg_path.set(filename)
@@ -310,12 +310,12 @@ class SvgGcodeApp(tk.Tk):
 
     def generate_preview(self) -> None:
         try:
-            svg_file = Path(self.svg_path.get().strip())
+            file_path = Path(self.svg_path.get().strip())
             config = self._config()
-            raw_polylines = svg_to_polylines(svg_file, config.curve_steps)
+            raw_polylines = file_to_polylines(file_path, config.curve_steps)
             self.preview_polylines = transform_polylines(raw_polylines, config)
             self.preview_travels = self._travel_segments(self.preview_polylines)
-            self.current_gcode = convert_svg_to_gcode(svg_file, config)
+            self.current_gcode = convert_file_to_gcode(file_path, config)
         except Exception as exc:  # UI boundary: show parse/config errors instead of crashing.
             self.preview_polylines = []
             self.preview_travels = []

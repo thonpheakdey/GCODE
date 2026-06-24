@@ -9,6 +9,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable
 
+try:
+    import ezdxf
+except ImportError:
+    ezdxf = None
+
 
 Point = tuple[float, float]
 Polyline = list[Point]
@@ -342,6 +347,82 @@ def _ellipse_polyline(cx: float, cy: float, rx: float, ry: float, steps: int) ->
     return points
 
 
+def dxf_to_polylines(dxf_file: Path, curve_steps: int = 20) -> list[Polyline]:
+    """Convert DXF file to polylines."""
+    if ezdxf is None:
+        raise ImportError("ezdxf library is required for DXF support. Install it with: pip install ezdxf")
+    
+    try:
+        doc = ezdxf.readfile(str(dxf_file))
+    except ezdxf.DXFError as e:
+        raise ValueError(f"Failed to read DXF file: {e}")
+    
+    polylines: list[Polyline] = []
+    msp = doc.modelspace()
+    
+    for entity in msp:
+        entity_type = entity.dxftype()
+        
+        if entity_type == "LINE":
+            start = entity.dxf.start
+            end = entity.dxf.end
+            polylines.append([(start.x, start.y), (end.x, end.y)])
+        
+        elif entity_type == "LWPOLYLINE":
+            points = [(point[0], point[1]) for point in entity.get_points()]
+            if len(points) > 1:
+                polylines.append(points)
+        
+        elif entity_type == "POLYLINE":
+            points = [(point.dxf.x, point.dxf.y) for point in entity.points]
+            if len(points) > 1:
+                polylines.append(points)
+        
+        elif entity_type == "CIRCLE":
+            cx = entity.dxf.center.x
+            cy = entity.dxf.center.y
+            radius = entity.dxf.radius
+            if radius > 0:
+                polylines.append(_ellipse_polyline(cx, cy, radius, radius, curve_steps * 2))
+        
+        elif entity_type == "ARC":
+            cx = entity.dxf.center.x
+            cy = entity.dxf.center.y
+            radius = entity.dxf.radius
+            start_angle = math.radians(entity.dxf.start_angle)
+            end_angle = math.radians(entity.dxf.end_angle)
+            
+            # Generate arc points
+            angle_diff = end_angle - start_angle
+            if angle_diff < 0:
+                angle_diff += 2 * math.pi
+            
+            steps = max(1, int(math.ceil(angle_diff / (math.pi / 12))))
+            steps = max(steps, max(1, curve_steps) // 2)
+            
+            arc_points: Polyline = []
+            for i in range(steps + 1):
+                angle = start_angle + (angle_diff * i / steps)
+                x = cx + radius * math.cos(angle)
+                y = cy + radius * math.sin(angle)
+                arc_points.append((x, y))
+            
+            if len(arc_points) > 1:
+                polylines.append(arc_points)
+        
+        elif entity_type == "ELLIPSE":
+            cx = entity.dxf.center.x
+            cy = entity.dxf.center.y
+            major_axis = entity.dxf.major_axis
+            ratio = entity.dxf.ratio
+            rx = math.sqrt(major_axis.x**2 + major_axis.y**2)
+            ry = rx * ratio
+            if rx > 0 and ry > 0:
+                polylines.append(_ellipse_polyline(cx, cy, rx, ry, curve_steps * 2))
+    
+    return [polyline for polyline in polylines if len(polyline) > 1]
+
+
 def _close_points(a: Point, b: Point, tolerance: float = 1e-6) -> bool:
     return abs(a[0] - b[0]) <= tolerance and abs(a[1] - b[1]) <= tolerance
 
@@ -460,6 +541,28 @@ def convert_svg_to_gcode(svg_file: Path, config: MachineConfig) -> str:
     if not polylines:
         raise ValueError("No supported drawable SVG elements were found.")
     return polylines_to_gcode(transform_polylines(polylines, config), config)
+
+
+def file_to_polylines(file_path: Path, curve_steps: int = 20) -> list[Polyline]:
+    """Convert SVG or DXF file to polylines based on file extension."""
+    file_path = Path(file_path)
+    suffix = file_path.suffix.lower()
+    
+    if suffix == ".svg":
+        return svg_to_polylines(file_path, curve_steps)
+    elif suffix == ".dxf":
+        return dxf_to_polylines(file_path, curve_steps)
+    else:
+        raise ValueError(f"Unsupported file format: {suffix}. Supported formats: .svg, .dxf")
+
+
+def convert_file_to_gcode(file_path: Path, config: MachineConfig) -> str:
+    """Convert SVG or DXF file to G-code."""
+    polylines = file_to_polylines(file_path, config.curve_steps)
+    if not polylines:
+        raise ValueError("No supported drawable elements were found in the file.")
+    return polylines_to_gcode(transform_polylines(polylines, config), config)
+
 
 
 def build_parser() -> argparse.ArgumentParser:
