@@ -29,6 +29,7 @@ class SvgGcodeApp(tk.Tk):
         self.offset_x = tk.StringVar(value="0")
         self.offset_y = tk.StringVar(value="0")
         self.rotate_degrees = tk.StringVar(value="0")
+        self.zero_origin = tk.StringVar(value="bottom-left")
         self.join_lines = tk.BooleanVar(value=False)
         self.mirror_x = tk.BooleanVar(value=False)
         self.mirror_y = tk.BooleanVar(value=False)
@@ -117,6 +118,16 @@ class SvgGcodeApp(tk.Tk):
             entry.grid(row=row, column=1, columnspan=2, sticky="ew", pady=5)
             entry.bind("<Return>", lambda _event: self.generate_preview())
             row += 1
+
+        ttk.Label(controls, text="Zero origin", style="Panel.TLabel").grid(row=row, column=0, sticky="w", pady=5)
+        ttk.Combobox(
+            controls,
+            textvariable=self.zero_origin,
+            values=("bottom-left", "bottom-right", "top-left", "top-right", "center"),
+            state="readonly",
+            width=10,
+        ).grid(row=row, column=1, columnspan=2, sticky="ew", pady=5)
+        row += 1
 
         ttk.Label(controls, text="Units", style="Panel.TLabel").grid(row=row, column=0, sticky="w", pady=5)
         ttk.Combobox(controls, textvariable=self.units, values=("mm", "inch"), state="readonly", width=10).grid(
@@ -249,6 +260,7 @@ class SvgGcodeApp(tk.Tk):
             mirror_x=self.mirror_x.get(),
             mirror_y=self.mirror_y.get(),
             rotate_degrees=float(self.rotate_degrees.get()),
+            zero_origin=self.zero_origin.get(),
             one_way_axis=self.one_way_axis.get(),
         )
     

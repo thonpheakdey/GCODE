@@ -33,6 +33,7 @@ class MachineConfig:
     mirror_x: bool = False
     mirror_y: bool = False
     rotate_degrees: float = 0.0
+    zero_origin: str = "bottom-left"
     one_way_axis: str = "none"
 
 
@@ -467,6 +468,31 @@ def _bounds_center(polylines: Iterable[Polyline]) -> Point:
     return ((min_x + max_x) / 2.0, (min_y + max_y) / 2.0)
 
 
+def _zero_origin_shift(polylines: Iterable[Polyline], origin: str) -> Point:
+    points = [point for polyline in polylines for point in polyline]
+    if not points:
+        return (0.0, 0.0)
+    min_x = min(x for x, _ in points)
+    max_x = max(x for x, _ in points)
+    min_y = min(y for _, y in points)
+    max_y = max(y for _, y in points)
+    center_x = (min_x + max_x) / 2.0
+    center_y = (min_y + max_y) / 2.0
+    origin = origin.lower().replace(" ", "")
+
+    if origin == "bottomleft" or origin == "bottom-left":
+        return (min_x, min_y)
+    if origin == "bottomright" or origin == "bottom-right":
+        return (max_x, min_y)
+    if origin == "topleft" or origin == "top-left":
+        return (min_x, max_y)
+    if origin == "topright" or origin == "top-right":
+        return (max_x, max_y)
+    if origin == "center":
+        return (center_x, center_y)
+    return (0.0, 0.0)
+
+
 def force_one_way_lines(polylines: Iterable[Polyline], axis: str) -> list[Polyline]:
     if axis not in {"x", "y"}:
         return [list(polyline) for polyline in polylines]
@@ -506,8 +532,14 @@ def transform_polylines(polylines: Iterable[Polyline], config: MachineConfig) ->
                 dy = y - center_y
                 x = center_x + (dx * cos_angle) - (dy * sin_angle)
                 y = center_y + (dx * sin_angle) + (dy * cos_angle)
-            output_polyline.append(((x * config.scale) + config.offset_x, (y * config.scale) + config.offset_y))
+            output_polyline.append((x * config.scale, y * config.scale))
         output.append(output_polyline)
+
+    # Align the selected origin before applying any manual offsets.
+    origin_x, origin_y = _zero_origin_shift(output, config.zero_origin)
+    for polyline in output:
+        for index, (x, y) in enumerate(polyline):
+            polyline[index] = (x - origin_x + config.offset_x, y - origin_y + config.offset_y)
 
     output = force_one_way_lines(output, config.one_way_axis)
     return output
@@ -582,6 +614,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--mirror-y", action="store_true", help="Mirror across the drawing center on the Y axis")
     parser.add_argument("--rotate", type=float, default=0.0, help="Rotate degrees around the drawing center")
     parser.add_argument(
+        "--zero-origin",
+        choices=["bottom-left", "bottom-right", "top-left", "top-right", "center"],
+        default="bottom-left",
+        help="Select the zero origin position for the generated coordinates",
+    )
+    parser.add_argument(
         "--one-way-axis",
         choices=["none", "x", "y"],
         default="none",
@@ -605,6 +643,7 @@ def main(argv: list[str] | None = None) -> int:
         mirror_x=args.mirror_x,
         mirror_y=args.mirror_y,
         rotate_degrees=args.rotate,
+        zero_origin=args.zero_origin,
         one_way_axis=args.one_way_axis,
     )
 
